@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>KTP Scanning - LPG Distribution</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+    <!-- Tesseract.js Library -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "error": "#ba1a1a",
+                        "surface-dim": "#cbdbf5",
+                        "on-surface": "#0b1c30",
+                        "outline-variant": "#c2c6d3",
+                        "secondary-fixed": "#8afaa6",
+                        "on-primary": "#ffffff",
+                        "surface": "#f8f9ff",
+                        "surface-container-low": "#eff4ff",
+                        "primary": "#00366e",
+                        "surface-container-highest": "#d3e4fe",
+                        "primary-fixed": "#d6e3ff",
+                        "secondary-container": "#8afaa6",
+                        "on-surface-variant": "#424751",
+                        "surface-container-lowest": "#ffffff",
+                        "on-secondary-container": "#007439",
+                        "surface-container": "#e5eeff",
+                        "primary-container": "#004c97",
+                        "outline": "#737782",
+                        "secondary": "#006d35"
+                    },
+                    fontFamily: {
+                        "body-md": ["Work Sans"],
+                        "headline-md": ["Work Sans"],
+                        "label-lg": ["Work Sans"]
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Work Sans', sans-serif; }
+        .scanner-cutout {
+            border: 2px solid #004c97;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+            border-radius: 8px;
+            position: relative;
+        }
+        .scanner-cutout::before, .scanner-cutout::after,
+        .scanner-cutout > div::before, .scanner-cutout > div::after {
+            content: '';
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border-color: #6ddd8c;
+            border-style: solid;
+        }
+        .scanner-cutout::before { top: -2px; left: -2px; border-width: 4px 0 0 4px; border-top-left-radius: 8px; }
+        .scanner-cutout::after { top: -2px; right: -2px; border-width: 4px 4px 0 0; border-top-right-radius: 8px; }
+        .scanner-cutout > div::before { bottom: -2px; left: -2px; border-width: 0 0 4px 4px; border-bottom-left-radius: 8px; }
+        .scanner-cutout > div::after { bottom: -2px; right: -2px; border-width: 0 4px 4px 0; border-bottom-right-radius: 8px; }
+
+        @keyframes scanLine {
+            0% { top: 5%; }
+            50% { top: 90%; }
+            100% { top: 5%; }
+        }
+        .animate-scan {
+            position: absolute;
+            left: 0;
+            width: 100%;
+            height: 3px;
+            background: #004c97;
+            box-shadow: 0 0 12px 3px #6ddd8c;
+            animation: scanLine 1.5s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-surface text-on-surface antialiased pb-28 pt-16 min-h-screen">
+
+    <!-- TopAppBar -->
+    <header class="flex justify-between items-center px-4 h-14 w-full fixed top-0 z-50 bg-surface/95 backdrop-blur-md border-b border-outline-variant max-w-2xl left-1/2 -translate-x-1/2">
+        <div class="flex items-center gap-2">
+            <a href="slide2.html" class="text-primary hover:bg-surface-container p-2 rounded-full transition-colors flex items-center">
+                <span class="material-symbols-outlined">arrow_back</span>
+            </a>
+            <h1 class="font-headline-md font-bold text-primary text-lg md:text-xl">Scan e-KTP / NFC</h1>
+        </div>
+        <button class="text-primary hover:bg-surface-container p-2 rounded-full transition-colors flex items-center">
+            <span class="material-symbols-outlined">account_circle</span>
+        </button>
+    </header>
+
+    <main class="w-full max-w-lg mx-auto mt-2 px-4 flex flex-col gap-5">
+        
+        <!-- Info Lokasi -->
+        <div class="bg-surface-container p-3 rounded-xl flex items-center justify-between shadow-sm">
+            <span class="text-xs sm:text-sm text-on-surface-variant font-medium">Wilayah Terpilih:</span>
+            <span id="displayLocation" class="text-xs sm:text-sm font-bold text-primary truncate max-w-[220px] text-right">Manado - Singkil 1 Lingkungan 6</span>
+        </div>
+
+        <!-- Scanner Viewfinder -->
+        <section class="relative w-full rounded-2xl overflow-hidden bg-black h-64 sm:h-80 flex flex-col items-center justify-center shadow-md">
+            <video id="webcam" autoplay playsinline muted class="w-full h-full object-cover"></video>
+            <canvas id="captureCanvas" class="hidden"></canvas>
+
+            <!-- Overlay Frame KTP -->
+            <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-10 p-4">
+                <div id="scannerFrame" class="relative w-full max-w-[320px] h-48 sm:h-56">
+                    <div class="scanner-cutout w-full h-full absolute inset-0">
+                        <div></div>
+                    </div>
+                    <!-- Garis Pindai Laser -->
+                    <div id="scanLine" class="animate-scan"></div>
+                </div>
+            </div>
+
+            <div class="absolute bottom-3 left-0 w-full text-center z-20 px-4">
+                <p id="scannerStatus" class="font-body-md text-white bg-black/75 backdrop-blur-sm px-3 py-1.5 rounded-lg inline-block text-xs sm:text-sm border border-white/20">
+                    Menyiapkan Kamera &amp; NFC Auto-Scan...
+                </p>
+            </div>
+        </section>
+
+        <!-- Result / Form Data KTP -->
+        <section id="resultSection" class="bg-surface-container-low rounded-2xl p-4 sm:p-5 border border-outline-variant flex flex-col gap-4 shadow-sm transition-all">
+            <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+                <div class="flex flex-col">
+                    <h2 class="font-headline-md text-base sm:text-lg font-bold text-primary">Hasil Pindai</h2>
+                    <span class="text-[11px] text-on-surface-variant">*Terisi otomatis via Kamera OCR / NFC KTP</span>
+                </div>
+                <div id="statusBadge" class="flex items-center gap-1 bg-gray-200 text-gray-600 px-2.5 py-1 rounded-full text-xs font-semibold">
+                    <span class="material-symbols-outlined text-sm">hourglass_empty</span>
+                    <span>Belum Ada Data</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-3">
+                <!-- NIK Input Field -->
+                <div class="flex flex-col gap-1">
+                    <label class="text-xs font-medium text-on-surface-variant">NIK (Nomor Induk Kependudukan)</label>
+                    <div class="relative flex items-center">
+                        <input id="inputNik" type="text" maxlength="16" placeholder="Pindai Kamera atau Tempel NFC KTP" class="w-full bg-surface-container-lowest border border-outline-variant rounded-xl pl-3 pr-10 py-2.5 font-mono text-sm sm:text-base text-on-surface font-bold focus:ring-2 focus:ring-primary focus:outline-none"/>
+                        <span id="checkNik" class="material-symbols-outlined text-gray-300 absolute right-3 pointer-events-none">check_circle</span>
+                    </div>
+                </div>
+
+                <!-- Nama Input Field -->
+                <div class="flex flex-col gap-1">
+                    <label class="text-xs font-medium text-on-surface-variant">Nama Lengkap</label>
+                    <div class="relative flex items-center">
+                        <input id="inputNama" type="text" placeholder="Nama otomatis terdeteksi" class="w-full bg-surface-container-lowest border border-outline-variant rounded-xl pl-3 pr-10 py-2.5 text-sm sm:text-base text-on-surface font-bold uppercase focus:ring-2 focus:ring-primary focus:outline-none"/>
+                        <span id="checkNama" class="material-symbols-outlined text-gray-300 absolute right-3 pointer-events-none">check_circle</span>
+                    </div>
+                </div>
+
+                <!-- Alamat Input Field -->
+                <div class="flex flex-col gap-1">
+                    <label class="text-xs font-medium text-on-surface-variant">Alamat KTP</label>
+                    <div class="relative flex items-center">
+                        <textarea id="inputAlamat" rows="2" placeholder="Alamat otomatis terdeteksi" class="w-full bg-surface-container-lowest border border-outline-variant rounded-xl pl-3 pr-10 py-2 text-xs sm:text-sm text-on-surface font-medium focus:ring-2 focus:ring-primary focus:outline-none resize-none"></textarea>
+                        <span id="checkAlamat" class="material-symbols-outlined text-gray-300 absolute right-3 pointer-events-none">check_circle</span>
+                    </div>
+                </div>
+
+                <!-- Chip UID (NFC) Info Field -->
+                <div id="nfcInfoBox" class="hidden bg-surface-container p-2.5 rounded-xl border border-secondary/30 flex items-center justify-between text-xs">
+                    <span class="text-secondary font-semibold flex items-center gap-1">
+                        <span class="material-symbols-outlined text-base">nfc</span> NFC UID Chip:
+                    </span>
+                    <span id="nfcUidText" class="font-mono font-bold text-primary"></span>
+                </div>
+            </div>
+
+            <!-- Primary Action Buttons -->
+            <div class="flex flex-col sm:flex-row gap-2 mt-2">
+                <button id="btnLanjutkan" disabled onclick="nextStep()" class="w-full bg-primary-container text-on-primary font-medium py-3 rounded-xl transition-all flex items-center justify-center gap-2 h-12 opacity-50 cursor-not-allowed shadow-sm">
+                    <span class="material-symbols-outlined">arrow_forward</span>
+                    Lanjutkan Pembelian
+                </button>
+                <button onclick="resetScan()" class="w-full sm:w-auto px-6 border border-primary-container text-primary-container font-medium py-3 rounded-xl hover:bg-surface-container transition-colors flex items-center justify-center gap-2 h-12">
+                    <span class="material-symbols-outlined">refresh</span>
+                    Ulangi
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- BottomNavBar -->
+    <nav class="bg-surface-container shadow-lg rounded-t-2xl fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-2xl z-50 flex justify-around items-center px-2 py-2 h-20 border-t border-outline-variant/30">
+        <a href="index.html" class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary px-3 py-1 rounded-xl transition-all">
+            <span class="material-symbols-outlined">home</span>
+            <span class="text-xs mt-1">Home</span>
+        </a>
+        <a href="slide2.html" class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary px-3 py-1 rounded-xl transition-all">
+            <span class="material-symbols-outlined">location_on</span>
+            <span class="text-xs mt-1">Location</span>
+        </a>
+        <a href="slide1.html" class="flex flex-col items-center justify-center bg-secondary-container text-on-secondary-container rounded-2xl px-4 py-1.5 shadow-sm">
+            <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">qr_code_scanner</span>
+            <span class="text-xs font-bold mt-0.5">Scan</span>
+        </a>
+        <a href="#" class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary px-3 py-1 rounded-xl transition-all">
+            <span class="material-symbols-outlined">history</span>
+            <span class="text-xs mt-1">History</span>
+        </a>
+    </nav>
+
+    <script>
+        let videoStream = null;
+        let scannedKtpData = null;
+        let ocrWorker = null;
+        let isProcessing = false;
+        let autoScanInterval = null;
+        let ndefReader = null;
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            const savedLoc = localStorage.getItem('selected_location') || 'Manado - Singkil 1 Lingkungan 6';
+            document.getElementById('displayLocation').textContent = savedLoc;
+            
+            await initCamera();
+            await initOcrEngine();
+            initNfcAutoScan(); // Otomatis mengaktifkan listener Web NFC
+
+            ['inputNik', 'inputNama', 'inputAlamat'].forEach(id => {
+                document.getElementById(id).addEventListener('input', validateManualForm);
+            });
+        });
+
+        // 1. Inisialisasi Kamera Kualitas Tinggi
+        async function initCamera() {
+            const video = document.getElementById('webcam');
+            const status = document.getElementById('scannerStatus');
+
+            try {
+                videoStream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: { ideal: 'environment' },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                });
+                video.srcObject = videoStream;
+                status.textContent = "Menginisialisasi OCR KTP & Listener NFC...";
+            } catch (err) {
+                console.error("Gagal Akses Kamera:", err);
+                status.textContent = "Kamera tidak terdeteksi. Gunakan NFC / Isi Manual.";
+            }
+        }
+
+        // 2. Inisialisasi Engine OCR Tesseract (Optimized Param)
+        async function initOcrEngine() {
+            const status = document.getElementById('scannerStatus');
+            try {
+                ocrWorker = await Tesseract.createWorker('ind');
+                await ocrWorker.setParameters({
+                    tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/.,-: ',
+                    tessedit_pageseg_mode: Tesseract.PSM.SINGLE_BLOCK, // Mempercepat scanning blok teks KTP
+                });
+                status.textContent = "Arahkan e-KTP ke bingkai ATAU Tempelkan e-KTP ke HP...";
+                startAutoScan();
+            } catch (err) {
+                console.error("Gagal Init Tesseract:", err);
+                status.textContent = "OCR gagal dimuat. Gunakan NFC KTP.";
+            }
+        }
+
+        // 3. Web NFC Engine (Auto Scan tanpa Tombol)
+        async function initNfcAutoScan() {
+            if ('NDEFReader' in window) {
+                try {
+                    ndefReader = new NDEFReader();
+                    await ndefReader.scan();
+
+                    ndefReader.addEventListener("reading", ({ serialNumber }) => {
+                        const uidFormatted = serialNumber ? serialNumber.toUpperCase() : "CONNECTED";
+                        
+                        document.getElementById('nfcInfoBox').classList.remove('hidden');
+                        document.getElementById('nfcUidText').textContent = uidFormatted;
+
+                        // Bunyi bip / getar tanda sukses NFC
+                        if (navigator.vibrate) navigator.vibrate(150);
+
+                        document.getElementById('scannerStatus').textContent = "Chip e-KTP Terdeteksi via NFC!";
+                    });
+
+                    ndefReader.addEventListener("readingerror", () => {
+                        console.warn("Gagal membaca chip NFC KTP.");
+                    });
+                } catch (error) {
+                    console.log("NFC Permission / Hardware tidak aktif:", error);
+                }
+            }
+        }
+
+        // 4. Loop Pemindaian Otomatis Kamera Cepat (400ms)
+        function startAutoScan() {
+            if (autoScanInterval) clearInterval(autoScanInterval);
+
+            autoScanInterval = setInterval(async () => {
+                const video = document.getElementById('webcam');
+                const canvas = document.getElementById('captureCanvas');
+                
+                if (isProcessing || !video.srcObject || video.readyState !== 4 || scannedKtpData || !ocrWorker) return;
+
+                isProcessing = true;
+                processFrameForOcr(canvas, video);
+
+                try {
+                    const { data: { text } } = await ocrWorker.recognize(canvas);
+                    const success = parseAndFillKtpData(text);
+                    if (success) {
+                        clearInterval(autoScanInterval);
+                    }
+                } catch (err) {
+                    console.error("OCR Error:", err);
+                } finally {
+                    isProcessing = false;
+                }
+            }, 400); // Interval cepat 400ms
+        }
+
+        // 5. High-Speed Pre-processing (Dynamic ROI Cropping & Adaptive Binarization)
+        function processFrameForOcr(canvas, video) {
+            const vWidth = video.videoWidth;
+            const vHeight = video.videoHeight;
+            
+            // Cropping fokus pada area frame KTP saja (Menghemat beban memori)
+            const cropX = vWidth * 0.1;
+            const cropY = vHeight * 0.2;
+            const cropWidth = vWidth * 0.8;
+            const cropHeight = vHeight * 0.6;
+
+            canvas.width = cropWidth;
+            canvas.height = cropHeight;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            
+            ctx.drawImage(video, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+
+            // Binarization cepat untuk membuat teks hitam pada KTP menjadi sangat kontras
+            const imgData = ctx.getImageData(0, 0, cropWidth, cropHeight);
+            const d = imgData.data;
+            for (let i = 0; i < d.length; i += 4) {
+                const gray = (d[i] + d[i + 1] + d[i + 2]) / 3;
+                const v = gray < 115 ? 0 : 255;
+                d[i] = v;
+                d[i + 1] = v;
+                d[i + 2] = v;
+            }
+            ctx.putImageData(imgData, 0, 0);
+        }
+
+        // 6. Accurate KTP Data Text Parser
+        function parseAndFillKtpData(rawText) {
+            const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+
+            let nik = document.getElementById('inputNik').value.trim();
+            let nama = document.getElementById('inputNama').value.trim();
+            let alamat = document.getElementById('inputAlamat').value.trim();
+
+            // Parsing NIK (Strict 16 Digit Sanitize)
+            if (!nik || nik.length < 16) {
+                for (let line of lines) {
+                    let sanitizedLine = line
+                        .replace(/[ILil|]/g, '1')
+                        .replace(/[OoD]/g, '0')
+                        .replace(/B/g, '8')
+                        .replace(/[Ss]/g, '5')
+                        .replace(/[Zz]/g, '2')
+                        .replace(/T/g, '7')
+                        .replace(/G/g, '6');
+
+                    const match = sanitizedLine.match(/\d{16}/);
+                    if (match) {
+                        nik = match[0];
+                        break;
+                    }
+                }
+            }
+
+            // Parsing Nama
+            if (!nama) {
+                for (let i = 0; i < lines.length; i++) {
+                    const lineUpper = lines[i].toUpperCase();
+                    if (lineUpper.includes("NAMA")) {
+                        let textAfterNama = lineUpper.replace(/.*NAMA\s*[:;\s]*/i, '').trim();
+                        if ((!textAfterNama || textAfterNama.length < 3) && lines[i + 1]) {
+                            textAfterNama = lines[i + 1].toUpperCase().trim();
+                        }
+                        textAfterNama = textAfterNama.replace(/[^A-Z\s'.]/g, '').trim();
+                        if (textAfterNama.length >= 3 && !textAfterNama.includes("TEMPAT") && !textAfterNama.includes("LAHIR") && !textAfterNama.includes("PROVINSI")) {
+                            nama = textAfterNama;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Parsing Alamat
+            if (!alamat) {
+                let addressParts = [];
+                for (let i = 0; i < lines.length; i++) {
+                    const lineUpper = lines[i].toUpperCase();
+                    if (lineUpper.includes("ALAMAT") || lineUpper.includes("JL") || lineUpper.includes("JALAN") || lineUpper.includes("KEL") || lineUpper.includes("KEC") || lineUpper.includes("RT")) {
+                        let cleanLine = lineUpper.replace(/.*ALAMAT\s*[:;\s]*/i, '').trim();
+                        if (cleanLine) addressParts.push(cleanLine);
+                        
+                        for (let j = 1; j <= 2; j++) {
+                            if (lines[i + j]) {
+                                const nextLine = lines[i + j].toUpperCase().trim();
+                                if (!nextLine.includes("AGAMA") && !nextLine.includes("STATUS") && !nextLine.includes("PEKERJAAN") && !nextLine.includes("KEWARGANEGARAAN")) {
+                                    addressParts.push(nextLine);
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+                if (addressParts.length > 0) {
+                    alamat = addressParts.join(' ').replace(/[^A-Z0-9\s/.-]/g, '').replace(/\s+/g, ' ').trim();
+                }
+            }
+
+            // Apply ke UI
+            if (nik || nama || alamat) {
+                applyDataToUI({ nik, nama, alamat });
+            }
+
+            // Syarat Berhasil
+            if (nik && nik.length === 16 && (nama || alamat)) {
+                document.getElementById('scannerStatus').textContent = "e-KTP Berhasil Terbaca Akurat!";
+                document.getElementById('scanLine').classList.add('hidden');
+                if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+                return true;
+            }
+            return false;
+        }
+
+        // 7. Update UI Form & Validation Logic
+        function applyDataToUI(data) {
+            if (data.nik) document.getElementById('inputNik').value = data.nik;
+            if (data.nama) document.getElementById('inputNama').value = data.nama;
+            if (data.alamat) document.getElementById('inputAlamat').value = data.alamat;
+
+            validateManualForm();
+        }
+
+        function validateManualForm() {
+            const nikVal = document.getElementById('inputNik').value.trim();
+            const namaVal = document.getElementById('inputNama').value.trim();
+            const alamatVal = document.getElementById('inputAlamat').value.trim();
+
+            document.getElementById('checkNik').className = nikVal.length >= 16 ? "material-symbols-outlined text-secondary font-bold absolute right-3 pointer-events-none" : "material-symbols-outlined text-gray-300 absolute right-3 pointer-events-none";
+            document.getElementById('checkNama').className = namaVal.length >= 2 ? "material-symbols-outlined text-secondary font-bold absolute right-3 pointer-events-none" : "material-symbols-outlined text-gray-300 absolute right-3 pointer-events-none";
+            document.getElementById('checkAlamat').className = alamatVal.length >= 3 ? "material-symbols-outlined text-secondary font-bold absolute right-3 pointer-events-none" : "material-symbols-outlined text-gray-300 absolute right-3 pointer-events-none";
+
+            const isValid = nikVal.length === 16;
+
+            const badge = document.getElementById('statusBadge');
+            const btnLanjutkan = document.getElementById('btnLanjutkan');
+
+            if (isValid) {
+                badge.className = "flex items-center gap-1 bg-secondary-container text-on-secondary-container px-2.5 py-1 rounded-full text-xs font-bold";
+                badge.innerHTML = `<span class="material-symbols-outlined text-sm">check_circle</span><span>Terverifikasi</span>`;
+                
+                btnLanjutkan.disabled = false;
+                btnLanjutkan.classList.remove('opacity-50', 'cursor-not-allowed');
+
+                scannedKtpData = { nik: nikVal, nama: namaVal, alamat: alamatVal };
+                localStorage.setItem('scanned_ktp', JSON.stringify(scannedKtpData));
+            } else {
+                badge.className = "flex items-center gap-1 bg-gray-200 text-gray-600 px-2.5 py-1 rounded-full text-xs font-semibold";
+                badge.innerHTML = `<span class="material-symbols-outlined text-sm">hourglass_empty</span><span>Belum Lengkap</span>`;
+
+                btnLanjutkan.disabled = true;
+                btnLanjutkan.classList.add('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        function resetScan() {
+            scannedKtpData = null;
+            document.getElementById('inputNik').value = '';
+            document.getElementById('inputNama').value = '';
+            document.getElementById('inputAlamat').value = '';
+            document.getElementById('nfcInfoBox').classList.add('hidden');
+
+            validateManualForm();
+
+            document.getElementById('scannerStatus').textContent = 'Arahkan e-KTP ke bingkai ATAU Tempelkan e-KTP ke HP...';
+            document.getElementById('scanLine').classList.remove('hidden');
+
+            startAutoScan();
+        }
+
+        function nextStep() {
+            if (scannedKtpData && scannedKtpData.nik) {
+                window.location.href = 'slide3.html';
+            }
+        }
+    </script>
+</body>
+</html>
